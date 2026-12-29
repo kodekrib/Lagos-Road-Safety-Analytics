@@ -1,0 +1,33 @@
+[theme]
+base = "light"
+font = "sans-serif"
+baseRadius = "small"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#0969da"
+backgroundColor = "#f3f6fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#17263b"
+borderColor = "#c5d3e4"
+chartCategoricalColors = ["#0969da", "#bf8700", "#1a7f37", "#8250df", "#087eae", "#57606a"]
+
+[theme.light.sidebar]
+backgroundColor = "#e6eef8"
+secondaryBackgroundColor = "#f4f7fb"
+textColor = "#17263b"
+borderColor = "#c5d3e4"
+
+[theme.dark]
+primaryColor = "#2587ff"
+backgroundColor = "#06162f"
+secondaryBackgroundColor = "#09234a"
+textColor = "#f3f7ff"
+borderColor = "#12518e"
+chartCategoricalColors = ["#2587ff", "#ffb300", "#2bd66f", "#7b4dff", "#42b9f5", "#9ea9b8"]
+
+[theme.dark.sidebar]
+backgroundColor = "#031630"
+secondaryBackgroundColor = "#061c3b"
+textColor = "#f3f7ff"
+borderColor = "#1260a2"
