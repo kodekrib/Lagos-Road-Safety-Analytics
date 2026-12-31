@@ -6,7 +6,7 @@ A Streamlit and Plotly demonstration for reviewing road traffic safety and accid
 
 The bundled `data/lagos_road_incidents_synthetic.csv` contains 4,832 deterministic synthetic incident rows for 2025. It is generated for the dashboard demonstration and does not represent actual crash reports, real people, verified locations, traffic signal records, or official Lagos State statistics. Every dashboard view states this clearly. No accident rate is calculated because the dataset has no vehicle or vehicle-kilometre exposure denominator. The displayed risk index is a simple illustrative score, not a predictive model or forecast.
 
-The 4,832 count and severity totals are illustrative values informed by the supplied design reference. They are not evidence about Lagos road safety. The Prediction page fits a regularized logistic model to a stratified training split and displays held-out metrics; its synthetic labels have little predictive signal, so its output is a software demonstration rather than an operational forecast.
+The 4,832 count and severity totals are illustrative values informed by the supplied design reference. They are not evidence about Lagos road safety. The Prediction page fits a scikit-learn multiclass logistic regression model to a chronological training split and compares its holdout accuracy with a most-common-class baseline. Its synthetic labels have little predictive signal, so its output is a software demonstration rather than an operational forecast.
 
 ## Run locally
 
@@ -16,6 +16,17 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 streamlit run app.py
 ```
+
+## Explore the data in Jupyter
+
+Install the project dependencies, then start Jupyter from the project root:
+
+```bash
+python -m pip install -r requirements.txt
+jupyter notebook notebooks/lagos_road_safety_analysis.ipynb
+```
+
+The notebook loads the CSV into a Pandas dataframe and presents data summaries and Matplotlib charts, followed by an exploratory severity-classification workflow. Its chronological holdout, majority-class baseline, and evaluation charts provide a starting point for future analysis. The bundled records are synthetic and should not be interpreted as official road safety statistics or used to make real-world predictions.
 
 Regenerate the deterministic CSV with the Python standard library:
 

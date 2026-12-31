@@ -463,43 +463,59 @@ if page != "Overview":
         left, right = st.columns([1, 1.2])
         with left:
             with st.container(border=True):
-                st.markdown("### Predict a severe incident outcome")
+                st.markdown("### Explore a severity scenario")
                 input_area_col, input_road_col = st.columns(2)
                 with input_area_col:
                     prediction_area = st.selectbox("Area", sorted(data["Area"].unique()), key="prediction_area")
+                    prediction_cause = st.selectbox("Reported cause label", sorted(data["Cause"].unique()), key="prediction_cause")
                     prediction_weather = st.selectbox("Weather", sorted(data["Weather"].unique()), key="prediction_weather")
                     prediction_hour = st.slider("Hour of day", 0, 23, 17, key="prediction_hour")
                 with input_road_col:
                     prediction_road = st.selectbox("Road type", sorted(data["Road type"].unique()), key="prediction_road")
                     prediction_signal = st.selectbox("Traffic signal status", sorted(data["Traffic signal status"].unique()), key="prediction_signal")
                     prediction_day = st.selectbox("Day of week", ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], key="prediction_day")
-                prediction_month = st.selectbox("Month", list(range(1, 13)), format_func=lambda month: pd.Timestamp(2025, month, 1).strftime("%B"), key="prediction_month")
+                prediction_year = st.selectbox("Year", sorted(data["Date"].dt.year.unique().tolist()), key="prediction_year")
+                prediction_month = st.selectbox("Month", list(range(1, 13)), format_func=lambda month: pd.Timestamp(prediction_year, month, 1).strftime("%B"), key="prediction_month")
                 scenario = pd.DataFrame([{
                     "Area": prediction_area,
+                    "Cause": prediction_cause,
                     "Weather": prediction_weather,
                     "Traffic signal status": prediction_signal,
                     "Road type": prediction_road,
                     "Hour": prediction_hour,
-                    "Date": pd.Timestamp(2025, prediction_month, 1),
+                    "Month": pd.Timestamp(prediction_year, prediction_month, 1),
                     "Day of week": prediction_day,
                     "Near traffic signal": prediction_signal != "No signal nearby",
                 }])
-                severe_probability = model.predict_probability(scenario)
-                st.plotly_chart(risk_gauge(severe_probability * 100), width="stretch", config={"displayModeBar": False})
-                st.caption("Model estimate for Fatal or Serious severity among generated incident rows, based on the selected conditions.")
+                class_probabilities = model.predict_probabilities(scenario).sort_values()
+                predicted_severity = class_probabilities.index[-1]
+                st.metric("Most likely severity label", predicted_severity)
+                probability_frame = class_probabilities.rename_axis("Severity").rename("Model estimate").reset_index()
+                probability_fig = px.bar(
+                    probability_frame,
+                    x="Model estimate",
+                    y="Severity",
+                    orientation="h",
+                    text=probability_frame["Model estimate"].map(lambda value: f"{value:.1%}"),
+                    color_discrete_sequence=[CYAN],
+                )
+                probability_fig.update_xaxes(range=[0, 1], tickformat=".0%", title=None)
+                probability_fig.update_yaxes(title=None)
+                probability_fig.update_layout(showlegend=False, height=250)
+                st.plotly_chart(base_fig(probability_fig, 270), width="stretch", config={"displayModeBar": False})
+                st.caption("Estimated class probabilities for this selected scenario, based on generated incident rows. These are not real-world crash-risk estimates.")
         with right:
             with st.container(border=True):
-                st.markdown("### Held-out model validation")
+                st.markdown("### Chronological holdout validation")
                 validation = pd.DataFrame([
-                    {"Metric": "ROC AUC", "Model": f"{model.metrics['auc']:.3f}", "Reference": "0.500"},
-                    {"Metric": "Log loss", "Model": f"{model.metrics['log_loss']:.3f}", "Reference": f"{model.metrics['baseline_log_loss']:.3f} (training prevalence)"},
-                    {"Metric": "Accuracy", "Model": f"{model.metrics['accuracy']:.1%}", "Reference": f"{model.metrics['baseline_accuracy']:.1%} (majority class)"},
-                    {"Metric": "Holdout rows", "Model": f"{int(model.metrics['test_rows']):,}", "Reference": "20% stratified split"},
+                    {"Metric": "Accuracy", "Classifier": f"{model.metrics['accuracy']:.1%}", "Most-common baseline": f"{model.metrics['baseline_accuracy']:.1%}"},
+                    {"Metric": "Balanced accuracy", "Classifier": f"{model.metrics['balanced_accuracy']:.1%}", "Most-common baseline": f"{model.metrics['baseline_balanced_accuracy']:.1%}"},
+                    {"Metric": "Holdout records", "Classifier": f"{int(model.metrics['test_rows']):,}", "Most-common baseline": "—"},
                 ])
                 st.dataframe(validation, hide_index=True, width="stretch")
-                st.metric("Training sample Fatal or Serious share", f"{model.severe_rate:.1%}")
-                st.markdown("<div class='model-note' role='note'>This logistic model is trained and validated on synthetic demonstration data. Its estimate is not a real-world crash forecast; the generated labels may contain little predictive signal.</div>", unsafe_allow_html=True)
-                st.markdown("**Operational use requires** verified crash records, exposure measures, documented features, and out-of-time validation before predictions guide road-safety decisions.")
+                st.caption(f"Training records through {model.metrics['train_end']} · holdout starts {model.metrics['test_start']}")
+                st.markdown("<div class='model-note' role='note'>This scikit-learn classifier uses a chronological holdout and synthetic demonstration data. Its estimates are not real-world crash forecasts; the generated labels may contain little predictive signal.</div>", unsafe_allow_html=True)
+                st.markdown("**For future operational analysis, use** verified crash records, stable severity definitions, documented prediction-time features, and later-period validation. Add traffic exposure before interpreting location counts as risk.")
     elif page == "About":
         with st.container(border=True):
             st.markdown("### Data and interpretation")

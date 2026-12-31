@@ -1,119 +1,100 @@
-"""Small NumPy logistic model for the dashboard's synthetic severity demo."""
+"""Pandas and scikit-learn severity classification for the dashboard demo."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, balanced_accuracy_score
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
 
 
 FEATURES = [
     "Area",
+    "Cause",
     "Weather",
     "Traffic signal status",
     "Road type",
     "Hour",
-    "Month number",
     "Day of week",
     "Near traffic signal",
+    "Month",
 ]
-
-
-def make_features(frame: pd.DataFrame) -> pd.DataFrame:
-    features = frame[
-        ["Area", "Weather", "Traffic signal status", "Road type", "Hour", "Day of week", "Near traffic signal"]
-    ].copy()
-    features["Month number"] = pd.to_datetime(frame["Date"]).dt.month.astype(float)
-    features["Hour"] = pd.to_numeric(features["Hour"], errors="raise").astype(float)
-    features["Near traffic signal"] = features["Near traffic signal"].astype(float)
-    categorical = ["Area", "Weather", "Traffic signal status", "Road type", "Day of week"]
-    return pd.get_dummies(features, columns=categorical, dtype=float)
+CATEGORICAL_FEATURES = [
+    "Area",
+    "Cause",
+    "Weather",
+    "Traffic signal status",
+    "Road type",
+    "Day of week",
+    "Near traffic signal",
+    "Month",
+]
+NUMERIC_FEATURES = ["Hour"]
 
 
 @dataclass
-class SeverityRiskModel:
-    columns: list[str]
-    means: np.ndarray
-    scales: np.ndarray
-    coefficients: np.ndarray
-    intercept: float
-    metrics: dict[str, float]
-    severe_rate: float
+class SeverityClassifier:
+    pipeline: Pipeline
+    classes: list[str]
+    metrics: dict[str, float | str]
 
-    def predict_probability(self, scenario: pd.DataFrame) -> float:
-        encoded = make_features(scenario).reindex(columns=self.columns, fill_value=0.0)
-        values = (encoded.to_numpy(dtype=float) - self.means) / self.scales
-        score = float(values[0] @ self.coefficients + self.intercept)
-        return float(1 / (1 + np.exp(-np.clip(score, -35, 35))))
+    def predict_probabilities(self, scenario: pd.DataFrame) -> pd.Series:
+        probabilities = self.pipeline.predict_proba(scenario[FEATURES])[0]
+        return pd.Series(probabilities, index=self.classes, name="Estimated share")
 
 
-def _auc(labels: np.ndarray, scores: np.ndarray) -> float:
-    positives = labels == 1
-    positive_count = int(positives.sum())
-    negative_count = int((~positives).sum())
-    if positive_count == 0 or negative_count == 0:
-        return float("nan")
-    ranks = pd.Series(scores).rank(method="average").to_numpy()
-    return float((ranks[positives].sum() - positive_count * (positive_count + 1) / 2) / (positive_count * negative_count))
+def _make_pipeline() -> Pipeline:
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("categorical", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL_FEATURES),
+            ("numeric", "passthrough", NUMERIC_FEATURES),
+        ]
+    )
+    return Pipeline(
+        steps=[
+            ("preprocess", preprocessor),
+            ("classifier", LogisticRegression(max_iter=1500, class_weight="balanced")),
+        ]
+    )
 
 
-def train_severity_model(frame: pd.DataFrame) -> SeverityRiskModel:
-    """Fit regularized logistic regression and report held-out validation scores."""
-    features = make_features(frame)
-    labels = frame["Severity"].isin(["Fatal", "Serious"]).to_numpy(dtype=float)
-    rng = np.random.default_rng(20261229)
+def train_severity_model(frame: pd.DataFrame) -> SeverityClassifier:
+    """Fit multiclass severity classification and evaluate on later records."""
+    model_data = frame[FEATURES + ["Severity", "Date"]].dropna().sort_values("Date")
+    if model_data["Severity"].nunique() < 2:
+        raise ValueError("At least two severity categories are needed to train the classifier.")
 
-    train_indices: list[int] = []
-    test_indices: list[int] = []
-    for label in (0.0, 1.0):
-        class_indices = np.flatnonzero(labels == label)
-        rng.shuffle(class_indices)
-        test_size = max(1, int(round(len(class_indices) * 0.2)))
-        test_indices.extend(class_indices[:test_size].tolist())
-        train_indices.extend(class_indices[test_size:].tolist())
+    split_index = int(len(model_data) * 0.80)
+    if split_index <= 0 or split_index >= len(model_data):
+        raise ValueError("The severity model needs enough dated records for a train and holdout split.")
 
-    train_indices = np.asarray(train_indices, dtype=int)
-    test_indices = np.asarray(test_indices, dtype=int)
-    raw = features.to_numpy(dtype=float)
-    means = raw[train_indices].mean(axis=0)
-    scales = raw[train_indices].std(axis=0)
-    scales[scales < 1e-8] = 1.0
-    train_x = (raw[train_indices] - means) / scales
-    test_x = (raw[test_indices] - means) / scales
-    train_y = labels[train_indices]
-    test_y = labels[test_indices]
+    train_data = model_data.iloc[:split_index]
+    test_data = model_data.iloc[split_index:]
+    X_train, y_train = train_data[FEATURES], train_data["Severity"]
+    X_test, y_test = test_data[FEATURES], test_data["Severity"]
 
-    weights = np.zeros(train_x.shape[1], dtype=float)
-    intercept = 0.0
-    learning_rate = 0.12
-    regularization = 0.02
-    for _ in range(1400):
-        logits = np.clip(train_x @ weights + intercept, -35, 35)
-        probabilities = 1 / (1 + np.exp(-logits))
-        error = probabilities - train_y
-        weights -= learning_rate * (train_x.T @ error / len(train_y) + regularization * weights)
-        intercept -= learning_rate * float(error.mean())
+    pipeline = _make_pipeline()
+    pipeline.fit(X_train, y_train)
+    predictions = pipeline.predict(X_test)
 
-    test_logits = np.clip(test_x @ weights + intercept, -35, 35)
-    test_probabilities = 1 / (1 + np.exp(-test_logits))
-    baseline_probability = float(train_y.mean())
-    eps = 1e-12
-    log_loss = float(-np.mean(test_y * np.log(test_probabilities + eps) + (1 - test_y) * np.log(1 - test_probabilities + eps)))
-    baseline_log_loss = float(-np.mean(test_y * np.log(baseline_probability + eps) + (1 - test_y) * np.log(1 - baseline_probability + eps)))
-    metrics = {
-        "auc": _auc(test_y, test_probabilities),
-        "log_loss": log_loss,
-        "baseline_log_loss": baseline_log_loss,
-        "accuracy": float(((test_probabilities >= 0.5) == test_y).mean()),
-        "baseline_accuracy": float((test_y == float(train_y.mean() >= 0.5)).mean()),
-        "test_rows": float(len(test_y)),
+    baseline = DummyClassifier(strategy="most_frequent").fit(X_train, y_train)
+    baseline_predictions = baseline.predict(X_test)
+    metrics: dict[str, float | str] = {
+        "accuracy": float(accuracy_score(y_test, predictions)),
+        "balanced_accuracy": float(balanced_accuracy_score(y_test, predictions)),
+        "baseline_accuracy": float(accuracy_score(y_test, baseline_predictions)),
+        "baseline_balanced_accuracy": float(balanced_accuracy_score(y_test, baseline_predictions)),
+        "test_rows": float(len(test_data)),
+        "train_rows": float(len(train_data)),
+        "train_end": train_data["Date"].max().strftime("%Y-%m-%d"),
+        "test_start": test_data["Date"].min().strftime("%Y-%m-%d"),
     }
-    return SeverityRiskModel(
-        columns=list(features.columns),
-        means=means,
-        scales=scales,
-        coefficients=weights,
-        intercept=intercept,
+    return SeverityClassifier(
+        pipeline=pipeline,
+        classes=[str(label) for label in pipeline.classes_],
         metrics=metrics,
-        severe_rate=float(labels.mean()),
     )

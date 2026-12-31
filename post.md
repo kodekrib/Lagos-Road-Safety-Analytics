@@ -21,7 +21,7 @@ I created a Streamlit dashboard with nine sections: Overview, Accident Hotspots,
 
 The app uses a deterministic synthetic dataset of **4,832 incident rows across 10 Lagos areas for 2025**. Sidebar filters update the dashboard’s charts and summaries. The hotspot view lets users select an area and inspect its record count, severity breakdown, and generated cause labels. Because the records contain no verified coordinates, the map image is clearly identified as a reference visual; area counts are shown as counts, not location-risk rankings.
 
-For prediction, I trained a regularized logistic regression model in NumPy using an 80/20 stratified training and holdout split. The model estimates the probability that a generated incident row is labeled Fatal or Serious, based on selected scenario conditions. The Prediction page also reports holdout metrics so users can assess whether the model has useful signal.
+For prediction, I added a scikit-learn multiclass logistic regression workflow using Pandas features and an 80/20 chronological training and holdout split. The model estimates severity labels for selected scenario conditions, and the Prediction page compares holdout accuracy and balanced accuracy with a most-common-class baseline.
 
 I refined the interface with Lagos branding, responsive charts, visible navigation, chart legends, fixed header spacing, and light and dark appearance options.
 
@@ -29,7 +29,7 @@ I refined the interface with Lagos branding, responsive charts, visible navigati
 
 The result is a working, filterable dashboard that brings several forms of incident analysis into one place. Users can compare generated records across areas and explore severity, cause labels, weather, signals, and time periods.
 
-The model evaluation produced a **ROC AUC of about 0.525**. Its holdout accuracy was about **61.5%**, matching the majority-class baseline, and its log loss was marginally worse than the baseline. In other words, the model trained successfully, but these synthetic records provide little predictive signal. The dashboard makes that outcome visible instead of presenting the estimate as a dependable forecast.
+The model evaluation is shown in the dashboard against a most-common-class baseline. The records are synthetic and provide no reliable evidence of real-world predictive signal, so the displayed estimates are a software demonstration rather than a dependable forecast.
 
 ## Outcome
 
